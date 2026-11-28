@@ -26,8 +26,10 @@ export P=$T/vol SIM=$T/stick
 mkdir -p "$T/bin"
 cat > "$T/bin/mount" <<'EOF'
 #!/bin/sh
+RO=
+[ "$1" = -o ] && { RO=$2; shift 2; }
 case "$1 $2" in
-"-t ext3") [ "$3" = "$P/dev/sdb1" ] && [ -d "$SIM" ] && rmdir "$4" && ln -s "$SIM" "$4" ;;
+"-t ext3") [ "$3" = "$P/dev/sdb1" ] && [ -d "$SIM" ] && rmdir "$4" && ln -s "$SIM" "$4" && echo "$RO" >> "$P/mount.log" ;;
 "-t ext2") exit 1 ;;
 *) exit 0 ;;
 esac
@@ -90,6 +92,7 @@ for _ in 1; do
 	echo "-- stick of the first install (rootfs-6.18, /boot/vmlinux.bin, no slot files)"
 	newvol
 	check "boots rootfs-6.18 with /boot/vmlinux.bin" test "$(boot)" = "go rootfs-6.18 boot/vmlinux.bin"
+	check "the probe mounted the stick read-only (-o ro)" test "$(head -n 1 "$P/mount.log")" = ro
 	check "boot marker in rootfs-6.18, relay-slots written, nothing else on the stick" \
 		sh -c 'test -f "$1/rootfs-6.18/.relay_pending" -a -f "$1/boot/relay-slots" -a ! -e "$1/boot/slot" -a ! -e "$1/boot/slot.try"' - "$SIM"
 	check "initramfs: /rootfs-6.18" test "$(initramfs)" = /rootfs-6.18
