@@ -26,10 +26,14 @@ if [ -z "$PASS" ]; then
 	stty -echo; read -r PASS; stty echo; echo
 fi
 
+# OpenSSL needs @SECLEVEL=0 for this cipher; LibreSSL (macOS curl) rejects that keyword.
+CIPHERS='DHE-RSA-AES256-SHA:@SECLEVEL=0'
+case "$(curl -V 2>/dev/null)" in *LibreSSL*) CIPHERS='DHE-RSA-AES256-SHA' ;; esac
+
 # The password goes to curl on stdin (-K -), never on the command line.
 fv() {
 	printf 'user = "%s:%s"\n' "$USER" "$PASS" | curl -sS -k -K - \
-		--tlsv1.0 --tls-max 1.0 --ciphers 'DHE-RSA-AES256-SHA:@SECLEVEL=0' \
+		--tlsv1.0 --tls-max 1.0 --ciphers "$CIPHERS" \
 		-m 600 "$@" "https://$NAS/get_handler"
 }
 text() { sed -e 's/<[^>]*>/ /g' -e 's/&nbsp;/ /g' | tr -s ' \t' ' ' | grep -v '^ *$' || true; }
