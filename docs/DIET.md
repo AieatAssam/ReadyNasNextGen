@@ -81,7 +81,9 @@ in `package/diet/src/`, laid out as on the target system.
 What is kept: the fr/de/en languages (page and
 messages, `/etc/diet-lang`), Telegram notifications (token and
 ID entered in the interface, stored in `/etc/diet-notify.conf`
-on the NAS, never in the image), disk standby, LEDs
+on the NAS, never in the image; an ntfy topic can be added there as
+`NTFY_URL=https://ntfy.sh/<topic>`, sent alongside Telegram), a 96 MiB
+compressed RAM swap (zram, `S02zram`; `ZRAM=0` in `/etc/diet.conf` turns it off), disk standby, LEDs
 (bays, power), power off and reboot, `diet-status` on the
 console.
 
@@ -195,6 +197,11 @@ could not do; rpcbind is left running), `S61rsyncd` (in
 package) do not start a service set to `0`. A stopped service also loses its
 Avahi announcement (`rsync.service`, `webdav.service` renamed to `.service.off`,
 then `avahi-daemon -r`).
+
+The default export `/c 10.0.0.0/8` is narrowed at each NFS start (`S60nfs`) to the
+subnet of the primary IPv4 address (default route device, else `eth0`), e.g.
+`/c 192.168.1.0/24`. Only that exact stock line is rewritten; an edited
+`/etc/exports` is left alone, and if the subnet cannot be found NFS does not start.
 
 ### WebDAV and rsync: local accounts
 
@@ -537,6 +544,24 @@ Without authentication, drop the `authorization` block. Alert examples:
 `time() - readynas_xraid_check_timestamp_seconds{check="full"} > 90*86400`,
 `readynas_temperature_celsius{sensor=~"sd.*"} > 50`,
 `time() - readynas_time_seconds > 300` (collector stopped).
+
+## Backups
+
+Nightly versioned copies of `/c` on a USB disk labelled `nasbackup`, written by
+`nas-backup` and started by `diet-hwmon` from 01:00, once a day. Off by default
+(`BACKUP=0` in the shipped `/etc/diet.conf`); set `BACKUP=1` to enable.
+
+- Prepare the disk on a PC, once, with a filesystem label: `mkfs.ext4 -L nasbackup /dev/sdX1`.
+  The disk must be USB, must not be the system stick (`usbroot`) and must be the only
+  `nasbackup` labelled device.
+- Each run creates `snapshots/<YYYY-MM-DD>/` with `rsync --link-dest` against
+  `latest` (unchanged files are hard links, so a snapshot costs only the changes),
+  then points `latest` at it. The 14 most recent snapshots are kept.
+- Skipped when the disk is full above 95 %, during a RAID resync or check, or if
+  the day's snapshot already exists. Results go to `/var/log/diet.log`; a failure
+  also sends a notification.
+- Restore: copy the files back from `snapshots/<date>/` with a plain `cp -a` or `rsync`.
+- Run it by hand with `nas-backup`. Lock file: `/var/run/nas-backup.lock`.
 
 ## Packages and applets used
 

@@ -468,7 +468,7 @@ shares_change() {
         chown root:users "$R$DATA/$name" 2>/dev/null; chmod 2777 "$R$DATA/$name"
       fi
       cp "$KCONF" "$KCONF.bak"
-      printf '\n[%s]\n\tpath = %s\n\tcreate mask = 0666\n\tdirectory mask = 0777\n\tforce create mode = 0666\n\tforce directory mode = 0777\n\twriteable = yes\n\tguest ok = yes\n' "$name" "$DATA/$name" >> "$KCONF"
+      printf '\n[%s]\n\tpath = %s\n\tcreate mask = 0666\n\tdirectory mask = 0777\n\tforce create mode = 0666\n\tforce directory mode = 0777\n\twriteable = yes\n\tguest ok = no\n' "$name" "$DATA/$name" >> "$KCONF"
       MSG="$(tx "Share $name created" "Partage $name créé" "Freigabe $name angelegt")" ;;
     share_del)
       [ -n "$have" ] || fail "404 Not Found" "$(tx "Share $name not found" "Partage $name introuvable" "Freigabe $name nicht gefunden")"
@@ -825,12 +825,16 @@ sys_set() {
 
   # Telegram: empty chat ID = disabled; empty token = keep the stored one.
   # File created at run time on the NAS (never in the image), readable by root only.
-  if [ -z "$tgchat" ]; then rm -f "$ETC/diet-notify.conf"
+  # NTFY_URL (set by hand in the file) is kept.
+  ntfy=$(sed -n 's/^NTFY_URL=//p' "$ETC/diet-notify.conf" 2>/dev/null | head -n 1)
+  if [ -z "$tgchat" ]; then
+    if [ -n "$ntfy" ]; then ( umask 077; printf 'NTFY_URL=%s\n' "$ntfy" > "$ETC/diet-notify.conf" )
+    else rm -f "$ETC/diet-notify.conf"; fi
   else
     TG_TOKEN=""; [ -r "$ETC/diet-notify.conf" ] && . "$ETC/diet-notify.conf"
     [ -n "$tgtoken" ] && TG_TOKEN=$tgtoken
     [ -n "$TG_TOKEN" ] || fail "400 Bad Request" "$(tx "Telegram token missing" "Jeton Telegram manquant" "Telegram-Token fehlt")"
-    ( umask 077; printf 'TG_TOKEN=%s\nTG_CHAT=%s\n' "$TG_TOKEN" "$tgchat" > "$ETC/diet-notify.conf" )
+    ( umask 077; { printf 'TG_TOKEN=%s\nTG_CHAT=%s\n' "$TG_TOKEN" "$tgchat"; [ -n "$ntfy" ] && printf 'NTFY_URL=%s\n' "$ntfy"; } > "$ETC/diet-notify.conf" )
   fi
   # network: applied at the next boot (S40network, ifup -a)
   mkdir -p "$ETC/network"
@@ -947,6 +951,8 @@ button{margin-top:16px;font:inherit;background:var(--accent);color:#fff;border:0
 <h1>$(tx "First setup" "Première configuration" "Ersteinrichtung")</h1>
 <small>$(tx "This page is shown once, until the administrator password is saved. Then the interface asks for it (user admin)." "Cette page n’apparaît qu’une fois, jusqu’à l’enregistrement du mot de passe administrateur. Ensuite l’interface le demande (utilisateur admin)." "Diese Seite erscheint nur einmal, bis das Administratorpasswort gespeichert ist. Danach fragt die Oberfläche danach (Benutzer admin).")</small>
 <form id="f">
+<label>$(tx "Setup code" "Code de configuration" "Einrichtungscode")<small>$(tx "printed when the stick was built, if it was" "affiché à la fabrication de la clé, le cas échéant" "beim Erstellen des Sticks ausgegeben, falls vorhanden")</small></label>
+<input name="code" maxlength="8" autocomplete="off" spellcheck="false">
 <h2>$(tx "Web interface" "Interface web" "Web-Oberfläche")</h2>
 <label>$(tx "NAS name" "Nom du NAS" "NAS-Name")<small>$(tx "lowercase letters, digits and dashes, 15 max." "minuscules, chiffres et tirets, 15 au plus" "Kleinbuchstaben, Ziffern und Bindestriche, höchstens 15")</small></label>
 <input name="host" value="$HN" maxlength="15" pattern="[a-z0-9][a-z0-9\-]*" required>
@@ -968,7 +974,7 @@ const say = (c, s) => { m.className = c; m.textContent = s; };
 f.onsubmit = async ev => {
   ev.preventDefault();
   if(f.pw.value !== f.pw2.value || f.rootpw.value !== f.rootpw2.value) return say('bad', '$(tx "The two entries differ" "Les deux saisies diffèrent" "Die Eingaben sind ungleich")');
-  const body = ['host', 'pw', 'rootpw', 'key'].map(k => k + '=' + encodeURIComponent(f[k].value.trim())).join('&');
+  const body = ['code', 'host', 'pw', 'rootpw', 'key'].map(k => k + '=' + encodeURIComponent(f[k].value.trim())).join('&');
   f.querySelector('button').disabled = true;
   try{
     const r = await fetch('/cgi-bin/setup?l=$L', {method:'POST', headers:{'X-Diet':'1', 'Content-Type':'application/x-www-form-urlencoded'}, body});
@@ -996,7 +1002,13 @@ first_setup() {
   [ "$HTTP_X_DIET" = "1" ] || fail "403 Forbidden" "$(tx "Action only through the web interface" "Action réservée à l’interface" "Aktion nur über die Oberfläche")"
   read_body
   set -f; BODY=$(echo "$BODY" | tr '&' ' ')
-  field pw; pw=$FV; field host; host=$FV; field rootpw; rp=$FV; field key; k=$(printf '%s' "$FV" | tr -d '\r'); set +f
+  field pw; pw=$FV; field host; host=$FV; field rootpw; rp=$FV; field key; k=$(printf '%s' "$FV" | tr -d '\r'); field code; code=$FV; set +f
+  # setup code written on the stick (/etc/diet-setup-code, if any): removed once set up
+  SCF=$ETC/diet-setup-code
+  if [ -s "$SCF" ]; then
+    read -r SCODE < "$SCF"
+    [ "$code" = "$SCODE" ] || { sleep 2; fail "400 Bad Request" "$(tx "Wrong setup code" "Code de configuration incorrect" "Falscher Einrichtungscode")"; }
+  fi
   # everything is checked before anything is written
   pw_ok "$pw"; [ -z "$host" ] || host_ok "$host"; ssh_check "$rp" "$k"
   pwhash "$pw"
@@ -1008,6 +1020,7 @@ first_setup() {
   fi
   rm -f "$HTP.$$"
   note "First setup: web administrator account created"
+  rm -f "$SCF"
   [ -z "$host" ] || host_set "$host"
   ssh_apply "$rp" "$k"
   invalidate

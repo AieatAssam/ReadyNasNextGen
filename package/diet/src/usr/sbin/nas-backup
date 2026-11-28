@@ -1,0 +1,110 @@
+#!/bin/sh
+# Versioned backups of /c to the USB disk labelled nasbackup (docs/DIET.md
+# "Backups"): one snapshot per day, /mnt/nasbackup/snapshots/<YYYY-MM-DD>/.
+# Unchanged files are hard links into the previous snapshot; "latest" points at
+# the newest one. Run every night by diet-hwmon when BACKUP=1 in /etc/diet.conf
+# (default off), or by hand. The only device written is the mounted nasbackup
+# file system: nothing is formatted, partitioned, checked or written elsewhere.
+# DIET_ROOT is only for tests on a PC.
+R=${DIET_ROOT:-}
+[ -r $R/etc/diet-lang.sh ] && . $R/etc/diet-lang.sh || tx() { printf "%s" "$1"; }
+LOG=$R/var/log/diet.log
+LOCK=$R/var/run/nas-backup.lock
+C=$R/c
+MNT=$R/mnt/nasbackup
+SNAP=$MNT/snapshots
+KEEP=14
+MOUNTED=; HELD=
+
+log() { echo "[$(date '+%F %T')] backup: $*" >> $LOG; }
+# fail <reason>: logged, sent by diet-notify, exit 1 (cleanup runs on the way out)
+fail() {
+	log "FAILED: $*"
+	diet-notify "$(tx "Backup failed: $*" "Sauvegarde échouée : $*" "Sicherung fehlgeschlagen: $*")" >/dev/null 2>&1
+	exit 1
+}
+cleanup() {
+	if [ -n "$MOUNTED" ]; then
+		sync
+		umount "$MNT" 2>/dev/null || log "cannot unmount $MNT"
+	fi
+	[ -n "$HELD" ] && rmdir "$LOCK" 2>/dev/null
+	:
+}
+
+# one run at a time: the lock is a directory, taken before the trap is set
+[ "$(date +%Y)" -ge 2025 ] || { log "no valid clock, not started"; exit 1; }
+mkdir -p $R/var/run
+mkdir "$LOCK" 2>/dev/null || { log "another nas-backup is running ($LOCK), not started"; exit 1; }
+HELD=1
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+
+D=$(date +%F)
+mountpoint -q "$C" || fail "/c is not mounted"
+
+# the disk: exactly one partition labelled nasbackup (busybox blkid has no -L)
+found=$(blkid 2>/dev/null | awk '/ LABEL="nasbackup"( |$)/ { d = $1; sub(/:$/, "", d); print d }')
+set -- $found
+case $# in
+	0) fail "no device labelled nasbackup" ;;
+	1) ;;
+	*) fail "$# devices labelled nasbackup" ;;
+esac
+BDEV=$1
+case $BDEV in /dev/sd[a-z][0-9]*) ;; *) fail "$BDEV is not a partition of a SCSI/USB disk" ;; esac
+d=${BDEV#/dev/}; disk=${d%%[0-9]*}
+case $(readlink -f "$R/sys/block/$disk/device") in */usb[0-9]*) ;; *) fail "$BDEV is not on USB" ;; esac
+# the system stick: the disk of / (mountinfo), and any usbroot label
+RDEV=$(awk '$5 == "/" { for (i = 7; i <= NF; i++) if ($i == "-") r = $(i + 2) } END { print r }' $R/proc/self/mountinfo 2>/dev/null)
+rd=${RDEV#/dev/}; rdisk=${rd%%[0-9]*}
+[ "$disk" != "$rdisk" ] || fail "$BDEV holds the running system"
+case "$(blkid "$BDEV" 2>/dev/null)" in *'LABEL="usbroot"'*) fail "$BDEV is the system stick (usbroot)" ;; esac
+
+# mount (ext2/3/4 through the ext4 driver); refuse if something is already there
+mkdir -p "$MNT" || fail "cannot create $MNT"
+mountpoint -q "$MNT" && fail "$MNT is already a mount point"
+mount -t ext4 -o rw,noatime,nodev,nosuid,noexec "$BDEV" "$MNT" 2>/dev/null || fail "cannot mount $BDEV (ext2, ext3 or ext4 expected)"
+MOUNTED=1
+mountpoint -q "$MNT" || fail "$MNT is not mounted"
+
+USED=$(df -P "$MNT" | awk 'NR == 2 { print $5 }')
+U=${USED%\%}
+case $U in ''|*[!0-9]*) fail "cannot read the free space of $BDEV" ;; esac
+[ "$U" -le 95 ] || fail "less than 5 % free on $BDEV ($USED used)"
+
+mkdir -p "$SNAP" || fail "cannot create $SNAP"
+[ -d "$SNAP/$D" ] && { log "snapshot $D already exists, nothing to do"; exit 0; }
+T0=$(date +%s)
+log "start: snapshot $D from /c to $BDEV"
+
+# an unfinished copy of an earlier day is reused as today's copy (rsync skips what is there)
+P=$SNAP/$D.partial
+for old in "$SNAP"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].partial; do
+	[ -d "$old" ] || continue
+	if [ ! -e "$P" ]; then mv "$old" "$P" || fail "cannot reuse $old"
+	elif [ "$old" != "$P" ]; then rm -rf -- "$old"
+	fi
+done
+
+OUT=$(nice -n 19 rsync -a --delete --numeric-ids --stats --exclude=/lost+found \
+	--link-dest=../latest "$C/" "$P/" 2>&1)
+RC=$?
+# 24: files that vanished during the copy (normal on a running NAS)
+case $RC in 0|24) ;; *) fail "rsync exit $RC: $(echo "$OUT" | tail -n 1)" ;; esac
+SIZE=$(echo "$OUT" | sed -n 's/^Total transferred file size: \([0-9,]*\) bytes.*/\1/p' | tr -d ,)
+
+mv "$P" "$SNAP/$D" || fail "cannot rename $P"
+ln -sfn "$D" "$SNAP/latest" || log "cannot update $SNAP/latest"
+
+# keep the KEEP newest snapshots (names are dates: the glob is in date order)
+n=0
+for s in "$SNAP"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]; do [ -d "$s" ] && n=$((n + 1)); done
+for s in "$SNAP"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]; do
+	[ -d "$s" ] || continue
+	[ $n -gt $KEEP ] || break
+	rm -rf -- "$s" && n=$((n - 1)) || log "cannot delete $s"
+done
+sync
+log "done: $D, rsync exit $RC, $(($(date +%s) - T0)) s, ${SIZE:-?} bytes transferred, $n snapshots kept"
+exit 0

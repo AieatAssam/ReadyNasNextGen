@@ -40,7 +40,7 @@ WAIT=15		# seconds to wait for the USB stick
 
 log() { echo "`date` relay: $*" >> $D/relay.log 2>/dev/null; }
 out() { umount $K 2>/dev/null; log "$*: starting the previous init"; exit 0; }
-try_mount() { mount -t ext3 "$1" $K 2>/dev/null || mount -t ext2 "$1" $K 2>/dev/null; }
+try_mount() { mount -o "$2" -t ext3 "$1" $K 2>/dev/null || mount -o "$2" -t ext2 "$1" $K 2>/dev/null; }
 okslot() { case "$1" in ''|.*|*[!A-Za-z0-9._-]*) return 1 ;; esac; return 0; }
 # ACTIVE and TRY slots of the mounted stick
 slots() {
@@ -78,7 +78,7 @@ while [ -z "$STICK" ] && [ $n -le $WAIT ]; do
 	while read major minor blocks name; do
 		case "$name" in sd[a-z][0-9]*) ;; *) continue ;; esac
 		[ -b $P/dev/$name ] || mknod $P/dev/$name b $major $minor
-		try_mount $P/dev/$name || continue
+		try_mount $P/dev/$name ro || continue
 		slots
 		if hasinit $ACTIVE; then
 			STICK=$P/dev/$name
@@ -91,6 +91,8 @@ while [ -z "$STICK" ] && [ $n -le $WAIT ]; do
 	n=$((n + 1))
 done
 [ -n "$STICK" ] || { log "no USB stick with an ext3/ext2 6.18 system after ${WAIT}s: starting the previous init"; exit 0; }
+# the stick was probed read-only: read-write from here on (first write below)
+mount -o remount,rw $K 2>/dev/null || out "cannot remount the stick read-write"
 [ -d $K/boot ] || mkdir $K/boot
 [ -f $K/boot/relay-slots ] || echo 1 > $K/boot/relay-slots
 
@@ -162,6 +164,6 @@ sync
 echo "go $SIZE" > $P/proc/padre_relay/control
 # only reached if padre_relay refused before its point of no return
 mount -o remount,rw $P/
-try_mount $STICK && { [ "$BOOT" = "$TRY" ] || rm -f $R/.relay_pending; }
+try_mount $STICK rw && { [ "$BOOT" = "$TRY" ] || rm -f $R/.relay_pending; }
 rmmod padre_relay
 out "padre_relay refused to jump"

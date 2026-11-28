@@ -1,0 +1,37 @@
+#!/bin/sh
+# Compressed RAM swap (zram, kernel CONFIG_ZRAM): a 96 MiB block device kept
+# in RAM, compressed (LZO-RLE), used as swap at priority 100, so that it is
+# taken before any disk swap. ZRAM=0 in /etc/diet.conf turns it off (missing = on).
+# Any failure writes one line to /var/log/diet.log and the boot goes on.
+ZDEV=/sys/block/zram0
+ZSIZE=100663296	# 96 MiB, in bytes
+LOG=/var/log/diet.log
+log() { echo "[$(date '+%F %T')] zram: $*" >> $LOG 2>/dev/null; }
+fail() { echo "FAIL ($*)"; log "$*"; exit 0; }
+
+case "$1" in
+start)
+	grep -qs '^ZRAM=0' /etc/diet.conf && { echo "zram: disabled (/etc/diet.conf)"; exit 0; }
+	[ -d $ZDEV ] || { echo "zram: no $ZDEV"; log "no $ZDEV, no compressed swap"; exit 0; }
+	grep -qs '^/dev/zram0 ' /proc/swaps && { echo "zram: already in use"; exit 0; }
+	printf "Starting zram swap: "
+	[ -b /dev/zram0 ] || { IFS=: read -r ma mi < $ZDEV/dev && mknod /dev/zram0 b "$ma" "$mi"; } || fail "cannot create /dev/zram0"
+	echo $ZSIZE > $ZDEV/disksize 2>/dev/null || fail "disksize refused"
+	mkswap /dev/zram0 >/dev/null 2>&1 || fail "mkswap failed"
+	swapon -p 100 /dev/zram0 2>/dev/null || fail "swapon -p 100 failed"
+	echo 100 > /proc/sys/vm/swappiness 2>/dev/null
+	echo "OK ($(($ZSIZE / 1048576)) MiB, swappiness 100)"
+	;;
+stop)
+	printf "Stopping zram swap: "
+	grep -qs '^/dev/zram0 ' /proc/swaps && { swapoff /dev/zram0 || log "swapoff /dev/zram0 failed"; }
+	echo OK
+	;;
+restart)
+	"$0" stop; "$0" start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"; exit 1
+	;;
+esac
+exit 0

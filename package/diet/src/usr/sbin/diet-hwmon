@@ -8,6 +8,7 @@ R=${DIET_ROOT:-}
 [ -r $R/etc/diet-lang.sh ] && . $R/etc/diet-lang.sh || tx() { printf "%s" "$1"; }
 RUN=$R/var/run
 LOG=$R/var/log/diet.log
+SD=$R/var/lib/diet	# stamps of the weekly SMART test and the monthly RAID check (persistent)
 log() { echo "[$(date '+%F %T')] hwmon: $*" >> $LOG; }
 N=0
 while true; do
@@ -37,6 +38,72 @@ while true; do
 	# history: time, temperature (- = unknown), rpm, setpoint; about 12 h
 	echo "$(date +%s) $([ "$temp" -gt 0 ] && echo $temp || echo -) ${fan:-0} ${pwm:-0}" >> $RUN/hwmon.hist
 	[ $((N % 60)) -eq 59 ] && tail -n 720 $RUN/hwmon.hist > $RUN/hwmon.hist.tmp && mv $RUN/hwmon.hist.tmp $RUN/hwmon.hist
+	# logs: one .1 copy kept above 512 KiB (diet.log, nas-raid log), checked hourly
+	if [ $((N % 60)) -eq 0 ]; then
+		for lf in $LOG $R/var/lib/nas-raid/log; do
+			[ -f "$lf" ] && [ "$(wc -c < "$lf")" -gt 524288 ] && mv "$lf" "$lf.1"
+		done
+	fi
+	# weekly SMART short self-test (Sunday from 03:00) and monthly RAID check (first
+	# Saturday from 02:00), once per period: stamps in $SD. Nothing before 2025 (no clock).
+	set -- $(date '+%u %H %d %Y %F %m')
+	sc_u=$1; sc_H=$2; sc_d=$3; sc_y=$4; sc_F=$5; sc_m=$6
+	if [ "$sc_y" -ge 2025 ] && [ "$sc_u" = 7 ] && [ "$sc_H" -ge 3 ] && [ "$(cat $SD/smart.stamp 2>/dev/null)" != "$sc_F" ] && [ "$(sed -n 's/^SMART_TEST=//p' $R/etc/diet.conf 2>/dev/null)" != 0 ]; then
+		mkdir -p $SD && echo "$sc_F" > $SD/smart.stamp
+		for b in $R/sys/block/sd*; do
+			d=${b##*/}; [ -d "$b" ] || continue
+			case "$(readlink -f "$b/device")" in */usb[0-9]*) continue;; esac	# the system stick
+			[ -x $R/usr/sbin/smart-lite ] || break
+			# smart-lite -t wakes a sleeping disk: a disk in standby (exit 2) is left alone
+			$R/usr/sbin/smart-lite -s /dev/$d >/dev/null 2>&1; [ $? -eq 2 ] && { log "SMART short self-test skipped on $d: standby"; continue; }
+			tout=$($R/usr/sbin/smart-lite -t short /dev/$d 2>&1) && st_r=started || st_r=refused
+			[ -n "$tout" ] && st_r="$st_r ($(echo "$tout" | tail -n 1))"
+			log "SMART short self-test $st_r on $d"
+		done
+	fi
+	if [ "$sc_y" -ge 2025 ] && [ "$sc_u" = 6 ] && [ "$sc_d" -le 7 ] && [ "$sc_H" -ge 2 ] && [ "$(cat $SD/scrub.stamp 2>/dev/null)" != "$sc_m" ] && [ "$(sed -n 's/^SCRUB=//p' $R/etc/diet.conf 2>/dev/null)" = 1 ]; then
+		# same guards as the web check (api busyops): nas-raid mode, a running check or
+		# update, a resync, a degraded array. Retried each minute until it starts.
+		sc_why=
+		sc_mode=; read -r sc_mode _ 2>/dev/null < $RUN/nas-raid.mode
+		case "$sc_mode" in xraid-rw|xraid-ro) ;; *) sc_why="X-RAID mode '${sc_mode:-none}'";; esac
+		command -v nas-raid >/dev/null 2>&1 || sc_why="nas-raid missing"
+		sc_x=; read -r sc_x _ 2>/dev/null < $RUN/nas-update/state
+		[ "$sc_x" = busy ] && kill -0 "$(cat $RUN/nas-update/pid 2>/dev/null)" 2>/dev/null && sc_why="a system update is running"
+		sc_bt=; [ -r $R/proc/stat ] && while read -r sc_k sc_v _; do [ "$sc_k" = btime ] && { sc_bt=$sc_v; break; }; done < $R/proc/stat
+		for sc_k in verify quick; do
+			sc_x=; sc_v=; read -r sc_x sc_v 2>/dev/null < "$R/var/lib/nas-raid/$sc_k.state"
+			[ "$sc_x" = running ] || continue
+			case "$sc_bt:$sc_v" in *[!0-9:]*|:*|*:) ;; *) [ "$sc_v" -lt "$sc_bt" ] && continue;; esac
+			sc_why="nas-raid $sc_k is running"
+		done
+		[ -r $R/proc/mdstat ] && while read -r sc_l; do
+			case $sc_l in *resync*%*|*recovery*%*|*reshape*%*|*check*%*|*repair*%*) sc_why="RAID resync or check running"; break;; esac
+		done < $R/proc/mdstat
+		grep -qE '\[[U_]*_[U_]*\]|\(F\)' $R/proc/mdstat 2>/dev/null && sc_why="RAID degraded"
+		if [ -z "$sc_why" ]; then
+			# the output goes to diet.log: nas-raid's refusals (lock, both disks needed) show there
+			mkdir -p $SD && echo "$sc_m" > $SD/scrub.stamp
+			( nas-raid verify; DIET_REMOUNT=1 sh "$R/www/cgi-bin/api" ) >> $LOG 2>&1 &
+			log "monthly RAID check requested (nas-raid verify, remount after)"
+			sc_last=
+		elif [ "$sc_why" != "$sc_last" ]; then
+			log "monthly RAID check postponed: $sc_why"; sc_last=$sc_why
+		fi
+	fi
+	# nightly backup of /c to the nasbackup USB disk (nas-backup), once per day from
+	# 01:00, only with BACKUP=1 in diet.conf (default off). Not during a RAID resync or
+	# check. The stamp is written when the run starts, so a refused run is not retried.
+	if [ "$sc_y" -ge 2025 ] && [ "$sc_H" -ge 1 ] && [ "$(cat $SD/backup.stamp 2>/dev/null)" != "$sc_F" ] && [ "$(sed -n 's/^BACKUP=//p' $R/etc/diet.conf 2>/dev/null)" = 1 ]; then
+		bk_busy=; [ -r $R/proc/mdstat ] && while read -r bk_l; do
+			case $bk_l in *resync*%*|*recovery*%*|*reshape*%*|*check*%*|*repair*%*) bk_busy=1; break;; esac
+		done < $R/proc/mdstat
+		if [ -z "$bk_busy" ]; then
+			mkdir -p $SD && echo "$sc_F" > $SD/backup.stamp
+			nas-backup >> $LOG 2>&1 &
+			log "nightly backup started (nas-backup)"
+		fi
+	fi
 	# alerts: notification only when the line changes
 	AL=$(diet-alerts 2>/dev/null)
 	[ -n "$fan" ] && [ "${pwm:-0}" -gt 0 ] && [ "$fan" -lt 300 ] && AL="${AL:+$AL ; }$(tx "fan at ${fan} rpm" "ventilateur à ${fan} tr/min" "Lüfter bei ${fan} U/min")"

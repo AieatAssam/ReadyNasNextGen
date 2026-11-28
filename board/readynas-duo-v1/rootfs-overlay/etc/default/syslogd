@@ -1,0 +1,2 @@
+# busybox syslogd (S01syslogd): rotate /var/log/messages at 512 KB, keep one .1 copy
+SYSLOGD_ARGS="-s 512 -b 1"

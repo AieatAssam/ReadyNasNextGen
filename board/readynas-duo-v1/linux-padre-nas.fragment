@@ -106,3 +106,9 @@ CONFIG_PAGE_BLOCK_MAX_ORDER=8
 # a task stuck in D state for 120 s prints its call trace (patch 0031: sparc32
 # shows the stack of other tasks)
 CONFIG_DETECT_HUNG_TASK=y
+# Compressed RAM swap (zram, rootfs-overlay S02zram, docs/DIET.md "Swap in RAM"):
+# LZO-RLE, the default compressor of 6.18 (ZRAM_BACKEND_LZO selects LZO_COMPRESS
+# and ZSMALLOC). CONFIG_SWAP is already on in linux-padre.config.
+CONFIG_ZRAM=y
+CONFIG_ZRAM_BACKEND_LZO=y
+CONFIG_ZRAM_DEF_COMP_LZORLE=y

@@ -32,6 +32,9 @@ P=$OUT/$NAME.img
 START=2048                                  # sectors: partition aligned to 1 MiB
 SECTORS=$((SIZE_MB * 2048))
 BLOCKS=$(((SECTORS - START) / 8))           # 4 KiB blocks of the partition
+# one-time code of the first setup page (/cgi-bin/setup): /etc/diet-setup-code, 0600
+SETUP_CODE=$(head -c 256 /dev/urandom | LC_ALL=C tr -dc 'a-z0-9' | head -c 8)
+[ ${#SETUP_CODE} = 8 ] || { echo "setup code: no random data" >&2; exit 1; }
 
 # stick tree, built and turned into ext3 in one fakeroot session (owners, modes)
 mkdir -p "$T/root/rootfs-6.18" "$T/root/boot"
@@ -54,8 +57,9 @@ installed on the NAS system disk, starts Linux 6.18 from this stick.
    failed start, the NAS starts RAIDiator as before.
 4. First access, right after the first boot, from your local network: open
    https://<NAS-IP>/ and accept the self-signed certificate. A "First setup"
-   page (shown only until it is done, no login) asks for the web interface
-   administrator password (user admin) and the NAS name and, optionally, a
+   page (shown only until it is done, no login) asks for the setup code printed
+   when this stick was built, the web interface administrator password (user
+   admin) and the NAS name and, optionally, a
    root password and/or an SSH public key for ssh root@<NAS-IP> (SSH refuses
    root while it has neither). Both can be set later in Settings > SSH access.
    The system has no password and no key of its own; SSH host keys and the
@@ -80,6 +84,9 @@ set -e
 tar -xpf "$IMG/rootfs.tar" -C "$T/root/rootfs-6.18"
 echo "$VERSION" > "$T/root/rootfs-6.18/etc/system-version"
 chmod 644 "$T/root/rootfs-6.18/etc/system-version"
+echo "$SETUP_CODE" > "$T/root/rootfs-6.18/etc/diet-setup-code"
+chown 0:0 "$T/root/rootfs-6.18/etc/diet-setup-code"
+chmod 600 "$T/root/rootfs-6.18/etc/diet-setup-code"
 chown 0:0 "$T/root" "$T/root/rootfs-6.18" "$T/root/boot" "$T/root/boot/"* "$T/root/README.txt"
 chmod 755 "$T/root" "$T/root/rootfs-6.18" "$T/root/boot"
 chmod 644 "$T/root/boot/"* "$T/root/README.txt"
@@ -115,15 +122,17 @@ for f in / /rootfs-6.18 /boot /rootfs-6.18/bin/busybox /rootfs-6.18/root; do
 	case $(own "$f") in "0 0 "*) ;; *) echo "$f not owned by root: $(own "$f")" >&2; exit 1;; esac
 done
 [ "$(own /rootfs-6.18/etc/shadow)" = "0 0 0600" ] || { echo "/etc/shadow: $(own /rootfs-6.18/etc/shadow)" >&2; exit 1; }
+[ "$(own /rootfs-6.18/etc/diet-setup-code)" = "0 0 0600" ] || { echo "/etc/diet-setup-code: $(own /rootfs-6.18/etc/diet-setup-code)" >&2; exit 1; }
 dbg "dump /boot/vmlinux.bin $T/k" && cmp "$T/k" "$IMG/vmlinux.bin"
 dbg "dump /boot/vmlinux.bin.md5 $T/k.md5" && (cd "$T" && sed 's/vmlinux.bin$/k/' k.md5 | md5sum -c --quiet)
 [ "$(dbg 'ls -p /rootfs-6.18/sbin' | grep -c '/init/')" = 1 ] || { echo "no /rootfs-6.18/sbin/init" >&2; exit 1; }
-# same file count as rootfs.tar (+ etc/system-version)
+# same file count as rootfs.tar (+ etc/system-version, etc/diet-setup-code)
 n=$(tar -tf "$IMG/rootfs.tar" | grep -vc '^\./$')
 m=$(dbg 'rdump /rootfs-6.18 '"$T" >/dev/null; find "$T/rootfs-6.18" -mindepth 1 | wc -l)
-[ "$m" = $((n + 1)) ] || { echo "rootfs-6.18: $m entries, rootfs.tar: $n" >&2; exit 1; }
+[ "$m" = $((n + 2)) ] || { echo "rootfs-6.18: $m entries, rootfs.tar: $n" >&2; exit 1; }
 echo "checked: e2fsck clean, features: $FEAT, owners, kernel md5, $m entries"
 
 xz -T0 -9 -k -f "$P"
 (cd "$OUT" && sha256sum "$NAME.img" > "$NAME.img.sha256" && sha256sum "$NAME.img.xz" > "$NAME.img.xz.sha256")
 echo "$P: $SIZE_MB MiB, $P.xz: $(stat -c %s "$P.xz") bytes, version $VERSION"
+echo "FIRST SETUP CODE for this stick (asked on the setup page): $SETUP_CODE"

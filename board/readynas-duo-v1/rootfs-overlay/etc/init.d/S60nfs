@@ -13,8 +13,40 @@ NR_THREADS=2
 MAX_BLOCK=1048576
 [ -r /etc/default/nfsd ] && . /etc/default/nfsd
 
+# The stock export (10.0.0.0/8) is narrowed, at start, to the subnet of the primary
+# IPv4 address (default route device, else eth0). Only the exact stock line is
+# rewritten: an edited /etc/exports is never touched. Prints the subnet on stdout.
+STOCK_EXPORT='/c 10.0.0.0/8(rw,no_subtree_check,fsid=0)'
+lan_subnet() {
+	dev=$(ip route 2>/dev/null | sed -n 's/^default .* dev \([^ ]*\).*/\1/p' | head -n 1)
+	[ -n "$dev" ] || dev=eth0
+	ip -4 addr show dev "$dev" scope global 2>/dev/null | awk '$1 == "inet" { split($2, a, "/"); print a[1], a[2]; exit }'
+}
+
+# 0 when done or not needed; 1 when the stock line is there but no subnet is known
+nfs_restrict_exports() {
+	grep -qxF "$STOCK_EXPORT" /etc/exports 2>/dev/null || return 0
+	nw=$(lan_subnet)
+	[ -n "$nw" ] || { echo "nfs: no IPv4 subnet found, /etc/exports left at 10.0.0.0/8"; return 1; }
+	addr=${nw% *}; bits=${nw#* }
+	case "$bits" in ''|*[!0-9]*) echo "nfs: bad prefix length, /etc/exports left at 10.0.0.0/8"; return 1;; esac
+	[ "$bits" -ge 1 ] && [ "$bits" -le 30 ] || { echo "nfs: bad prefix length, /etc/exports left at 10.0.0.0/8"; return 1; }
+	o1=${addr%%.*}; r=${addr#*.}; o2=${r%%.*}; r=${r#*.}; o3=${r%%.*}; o4=${r#*.}
+	mask=$(( (0xffffffff << (32 - bits)) & 0xffffffff ))
+	net=$(( ((o1 << 24) | (o2 << 16) | (o3 << 8) | o4) & mask ))
+	subnet="$(( (net >> 24) & 255 )).$(( (net >> 16) & 255 )).$(( (net >> 8) & 255 )).$(( net & 255 ))/$bits"
+	{
+		while IFS= read -r l; do
+			if [ "$l" = "$STOCK_EXPORT" ]; then echo "/c $subnet(rw,no_subtree_check,fsid=0)"; else echo "$l"; fi
+		done < /etc/exports
+	} > /etc/exports.new && mv /etc/exports.new /etc/exports
+	echo "nfs: /etc/exports limited to $subnet"
+	return 0
+}
+
 start() {
 	grep -qs '^SVC_NFS=0' /etc/diet.conf && { echo "nfs: disabled (/etc/diet.conf)"; return 0; }
+	nfs_restrict_exports || { echo "nfs: not started"; return 0; }
 	/etc/init.d/S30rpcbind start >/dev/null 2>&1	# idempotent; needed by NFS only
 	mkdir -p /var/lock/subsys /var/run/nfs/sm /var/run/nfs/sm.bak
 	touch /var/run/nfs/rmtab

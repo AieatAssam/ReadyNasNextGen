@@ -1,17 +1,30 @@
 #!/bin/sh
-# Sends a Telegram notification: diet-notify "text"
-# Settings in /etc/diet-notify.conf (TG_TOKEN, TG_CHAT), written by the web
-# interface on the NAS (never in the image). Exit: 0 sent, 1 failed, 2 not set up.
-# curl checks the api.telegram.org certificate against the CA bundle (needs the right
-# time: hardware clock, then NTP).
+# Sends a notification to every channel set up: diet-notify "text"
+# Telegram: TG_TOKEN and TG_CHAT. ntfy: NTFY_URL, an https URL such as
+# https://ntfy.sh/topic (must match [A-Za-z0-9:/._~-]). All in /etc/diet-notify.conf,
+# written by the web interface on the NAS (never in the image).
+# Exit: 0 sent, 1 a channel failed, 2 no channel set up.
+# curl checks the certificates against the CA bundle (needs the right time:
+# hardware clock, then NTP).
 R=${DIET_ROOT:-}
 CONF=$R/etc/diet-notify.conf
 [ -r $R/etc/diet-lang.sh ] && . $R/etc/diet-lang.sh || tx() { printf "%s" "$1"; }
 [ -r "$CONF" ] && . "$CONF"
-[ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] || { echo "$(tx "Telegram not set up" "Telegram non configuré" "Telegram nicht eingerichtet")"; exit 2; }
-enc=$(printf '%s' "$(hostname) : $1" | od -An -tx1 | tr -d ' \n' | sed 's/\(..\)/%\1/g')
-out=$(curl -sS --max-time 20 --proto =https --cacert /etc/ssl/certs/ca-certificates.crt \
-	--data "chat_id=$TG_CHAT&text=$enc" "https://api.telegram.org/bot$TG_TOKEN/sendMessage" 2>&1)
-case "$out" in *'"ok":true'*) exit 0 ;; esac
-echo "$out" | tail -n 1
-exit 1
+tg=; nt=
+[ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] && tg=1
+case "$NTFY_URL" in https://*) ;; *) NTFY_URL= ;; esac
+case "$NTFY_URL" in *[!A-Za-z0-9:/._~-]*) NTFY_URL= ;; esac
+[ -n "$NTFY_URL" ] && nt=1
+[ -n "$tg$nt" ] || { echo "$(tx "Telegram not set up" "Telegram non configuré" "Telegram nicht eingerichtet")"; exit 2; }
+rc=0
+if [ -n "$tg" ]; then
+	enc=$(printf '%s' "$(hostname) : $1" | od -An -tx1 | tr -d ' \n' | sed 's/\(..\)/%\1/g')
+	out=$(curl -sS --max-time 20 --proto =https --cacert /etc/ssl/certs/ca-certificates.crt \
+		--data "chat_id=$TG_CHAT&text=$enc" "https://api.telegram.org/bot$TG_TOKEN/sendMessage" 2>&1)
+	case "$out" in *'"ok":true'*) ;; *) echo "$out" | tail -n 1; rc=1 ;; esac
+fi
+if [ -n "$nt" ]; then
+	out=$(printf '%s' "$(hostname) : $1" | curl -fsS --max-time 20 --proto =https --cacert /etc/ssl/certs/ca-certificates.crt \
+		--data-binary @- "$NTFY_URL" 2>&1 >/dev/null) || { echo "ntfy: $(echo "$out" | tail -n 1)"; rc=1; }
+fi
+exit $rc
