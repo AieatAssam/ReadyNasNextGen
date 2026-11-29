@@ -937,15 +937,18 @@ setup_page() {
 <html lang="$L"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>$(tx "First setup" "Première configuration" "Ersteinrichtung")</title>
 <style>
-:root{--bg:#eef0ec;--panel:#fff;--ink:#1d2321;--mute:#68716d;--line:#d9ddd8;--accent:#2f6fd0;--bad:#d23c3c;--ok:#2f9e5b}
-@media (prefers-color-scheme:dark){:root{--bg:#131615;--panel:#1c201f;--ink:#e4e8e5;--mute:#8e9893;--line:#2c3230;--accent:#6aa1ff}}
+:root{--bg:#eef0ec;--panel:#fff;--ink:#1d2321;--mute:#68716d;--line:#d9ddd8;--field:#78817c;--accent:#2f6fd0;--on-accent:#fff;--bad:#d23c3c;--ok:#18693a}
+@media (prefers-color-scheme:dark){:root{--bg:#131615;--panel:#1c201f;--ink:#e4e8e5;--mute:#8e9893;--line:#2c3230;--field:#7d8782;--accent:#6aa1ff;--on-accent:#0b1a33;--bad:#ff8a82;--ok:#4cc47a}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
 main{max-width:560px;margin:24px auto;padding:0 16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
-h1{font-size:20px;margin:0 0 4px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--mute);margin:18px 0 8px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;font-weight:600;color:var(--ink);margin:18px 0 8px}
+details{margin-top:18px}summary{cursor:pointer}summary h2{display:inline;margin:0}
 label{display:block;margin:10px 0 4px}small{color:var(--mute);display:block;font-size:12.5px}
-input,textarea{width:100%;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input,textarea{width:100%;font:inherit;padding:7px 9px;border:1px solid var(--field);border-radius:8px;background:var(--panel);color:var(--ink)}
+input:focus,textarea:focus{border-color:var(--accent)}
 textarea{font:12.5px ui-monospace,monospace;min-height:70px}
-button{margin-top:16px;font:inherit;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 18px;cursor:pointer}
+button{margin-top:16px;font:inherit;background:var(--accent);color:var(--on-accent);border:0;border-radius:8px;padding:9px 18px;cursor:pointer}
+@media (max-width:520px){button{width:100%}}
 #msg{margin-top:12px}.bad{color:var(--bad)}.ok{color:var(--ok)}
 </style></head><body><main><div class="card">
 <h1>$(tx "First setup" "Première configuration" "Ersteinrichtung")</h1>
@@ -959,20 +962,24 @@ button{margin-top:16px;font:inherit;background:var(--accent);color:#fff;border:0
 <label>$(tx "Administrator password (user admin)" "Mot de passe administrateur (utilisateur admin)" "Administratorpasswort (Benutzer admin)")<small>$(tx "6 characters min." "6 caractères au moins" "mindestens 6 Zeichen")</small></label>
 <input name="pw" type="password" minlength="6" maxlength="128" autocomplete="new-password" required>
 <label>$(tx "Again" "Encore une fois" "Nochmal")</label><input name="pw2" type="password" autocomplete="new-password" required>
-<h2>$(tx "SSH access (root)" "Accès SSH (root)" "SSH-Zugang (root)")</h2>
+<details><summary><h2>$(tx "SSH access (root)" "Accès SSH (root)" "SSH-Zugang (root)")</h2></summary>
 <small>$(tx "Optional, can be set later in Settings. Without a password or a key, SSH refuses root." "Facultatif, réglable plus tard dans Réglages. Sans mot de passe ni clé, SSH refuse root." "Optional, später unter Einstellungen möglich. Ohne Passwort oder Schlüssel lehnt SSH root ab.")</small>
 <label>$(tx "Root password" "Mot de passe root" "Root-Passwort")</label><input name="rootpw" type="password" minlength="6" maxlength="128" autocomplete="new-password">
 <label>$(tx "Again" "Encore une fois" "Nochmal")</label><input name="rootpw2" type="password" autocomplete="new-password">
 <label>$(tx "SSH public key" "Clé publique SSH" "Öffentlicher SSH-Schlüssel")<small>$(tx "contents of ~/.ssh/id_ed25519.pub, for example" "contenu de ~/.ssh/id_ed25519.pub, par exemple" "z. B. Inhalt von ~/.ssh/id_ed25519.pub")</small></label>
 <textarea name="key" spellcheck="false" placeholder="ssh-ed25519 AAAA… user@pc"></textarea>
+</details>
 <button type="submit">$(tx "Save" "Enregistrer" "Speichern")</button>
 <div id="msg"></div>
 </form></div></main>
 <script>
 const f = document.getElementById('f'), m = document.getElementById('msg');
 const say = (c, s) => { m.className = c; m.textContent = s; };
+const sd = f.querySelector('details');
+f.addEventListener('invalid', ev => { if(ev.target.closest('details')) sd.open = true; }, true);
 f.onsubmit = async ev => {
   ev.preventDefault();
+  if(f.rootpw.value !== f.rootpw2.value) sd.open = true;
   if(f.pw.value !== f.pw2.value || f.rootpw.value !== f.rootpw2.value) return say('bad', '$(tx "The two entries differ" "Les deux saisies diffèrent" "Die Eingaben sind ungleich")');
   const body = ['code', 'host', 'pw', 'rootpw', 'key'].map(k => k + '=' + encodeURIComponent(f[k].value.trim())).join('&');
   f.querySelector('button').disabled = true;
@@ -982,7 +989,7 @@ f.onsubmit = async ev => {
     if(!r.ok) throw new Error(t.trim());
     say('ok', JSON.parse(t).msg);
     setTimeout(() => location.replace('/'), 4000);
-  }catch(e){ say('bad', e.message); f.querySelector('button').disabled = false; }
+  }catch(e){ say('bad', e.message); if(f.rootpw.value || f.key.value) sd.open = true; f.querySelector('button').disabled = false; }
 };
 </script></body></html>
 EOF

@@ -11,12 +11,12 @@
 :root{
   --bg:#eef0ec; --panel:#ffffff; --ink:#1d2321; --mute:#5d6662; --line:#d9ddd8;
   --chassis:#2b2f2e; --chassis2:#3a3f3d;
-  --ok:#18693a; --warn:#975800; --bad:#a8221b; --accent:#2257b0; --on-accent:#ffffff; --bar:#e3e7e2;
+  --ok:#18693a; --warn:#975800; --bad:#a8221b; --accent:#2257b0; --on-accent:#ffffff; --bar:#e3e7e2; --field:#78817c;
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#131615; --panel:#1c201f; --ink:#e4e8e5; --mute:#97a19c; --line:#2c3230;
   --chassis:#0b0d0c; --chassis2:#1e2221; --bar:#2a302e;
-  --ok:#4cc47a; --warn:#e3a344; --bad:#ff8a82; --accent:#6aa1ff; --on-accent:#0b1a33;
+  --ok:#4cc47a; --warn:#e3a344; --bad:#ff8a82; --accent:#6aa1ff; --on-accent:#0b1a33; --field:#7d8782;
 }}
 *{box-sizing:border-box}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -53,11 +53,13 @@ nav button.act{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px #00
 .alarm button{font:inherit;font-weight:400;background:#0003;color:#fff;border:1px solid #fff6;border-radius:8px;padding:4px 10px;cursor:pointer;white-space:nowrap}
 /* Cards */
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+.net{align-self:start}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--mute);margin:0 0 10px;font-weight:600}
+.card h2{font-size:15px;color:var(--ink);margin:0 0 10px;font-weight:600}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
 .kv dt{color:var(--mute)} .kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .big{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums}
+.big.med{font-size:19px;font-weight:600}
 .bar{height:8px;background:var(--bar);border-radius:5px;overflow:hidden;margin:6px 0 2px}
 .bar i{display:block;height:100%;background:var(--accent);border-radius:5px;transition:width .4s}
 .bar.w i{background:var(--warn)} .bar.b i{background:var(--bad)}
@@ -72,10 +74,11 @@ nav button.act{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px #00
 .raid span.u{background:color-mix(in srgb,var(--ok) 22%,transparent);color:var(--ok)}
 .raid span.f{background:color-mix(in srgb,var(--bad) 22%,transparent);color:var(--bad)}
 .btns{display:flex;flex-wrap:wrap;gap:8px}
-button.b{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;padding:8px 13px;cursor:pointer}
+button.b{font:inherit;border:1px solid var(--field);background:var(--panel);color:var(--ink);border-radius:9px;padding:8px 13px;cursor:pointer}
 button.b:hover{border-color:var(--accent)}
 button.b.danger{color:var(--bad)} button.b.danger:hover{border-color:var(--bad)}
 button.b.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+button.b.long{border-color:var(--warn)}
 button.b:disabled{opacity:.5;cursor:not-allowed}
 button.b[aria-busy=true]{cursor:progress}
 .why{color:var(--warn);margin:8px 0 0}
@@ -87,12 +90,14 @@ form.cfg.sys input,form.cfg.sys select,form.cfg.sys textarea{width:230px;text-al
 code{overflow-wrap:anywhere}
 details.zone{margin-top:10px;border:1px solid var(--line);border-radius:9px;padding:6px 10px}
 details.zone summary{cursor:pointer;color:var(--warn);font-weight:600}
-.inp{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
-form.cfg input{width:96px;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);text-align:right}
+.inp{font:inherit;padding:7px 9px;border:1px solid var(--field);border-radius:8px;background:var(--panel);color:var(--ink)}
+form.cfg input{width:96px;font:inherit;padding:6px 8px;border:1px solid var(--field);border-radius:8px;background:var(--panel);color:var(--ink);text-align:right}
+.inp:focus,form.cfg input:focus,select:focus,textarea:focus{border-color:var(--accent)}
+.inp:disabled,.inp[readonly],form.cfg input:disabled,form.cfg input[readonly],select:disabled,textarea:disabled{background:var(--bg)}
 .sec{grid-column:1/-1;font-weight:650;margin-top:6px;padding-top:12px;border-top:1px solid var(--line)}
 .sec:first-child{border-top:0;padding-top:0;margin-top:0}
 pre{background:var(--chassis);color:#d6e2da;border-radius:10px;padding:12px;overflow:auto;max-height:65vh;font:12.5px/1.4 ui-monospace,Menlo,Consolas,monospace;margin:10px 0 0;white-space:pre-wrap;word-break:break-word}
-select{font:inherit;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+select{font:inherit;padding:7px 9px;border-radius:8px;border:1px solid var(--field);background:var(--panel);color:var(--ink)}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw}
 .toast.show{opacity:1}
 .toast.show.err{pointer-events:auto;cursor:pointer;background:#a8221b;color:#fff}
@@ -115,6 +120,15 @@ dialog h3{margin:0 0 8px;font-size:16px}
   .row>:last-child{margin-left:auto;text-align:right}
   form.cfg.sys{grid-template-columns:1fr;gap:4px 14px}
   form.cfg.sys input,form.cfg.sys select,form.cfg.sys textarea{width:100%;margin-bottom:6px}
+}
+@media (min-width:900px){
+  .dash{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .lead,.net{grid-column:span 2}
+  .lead+.card{grid-row:span 2}
+  .lead .big{font-size:34px}
+  .lead #cfree{font-size:30px;font-weight:650}
+  .stack{display:block;columns:2;column-gap:12px;max-width:none}
+  .stack>.card{break-inside:avoid;margin:0 0 12px}
 }
 </style>
 </head>
@@ -149,8 +163,8 @@ dialog h3{margin:0 0 8px;font-size:16px}
   <!-- Dashboard: reading and safe actions only -->
   <section class="page" id="p-dashboard" role="tabpanel" aria-labelledby="t-dashboard">
     <div class="front"><div class="bays" id="bays"></div></div>
-    <div class="grid" style="margin-top:12px">
-      <div class="card"><h2>Storage health</h2>
+    <div class="grid dash" style="margin-top:12px">
+      <div class="card lead"><h2>Storage health</h2>
         <div class="big" id="hst">…</div><div class="small" id="hsd"></div>
         <div class="row" style="margin-top:12px"><b id="cfree">…</b><span class="small" id="cfreet">free</span></div>
         <div class="bar" id="cbarw"><i id="cbar"></i></div>
@@ -158,15 +172,15 @@ dialog h3{margin:0 0 8px;font-size:16px}
         <p class="small" style="margin-bottom:0"><a href="#storage">Details</a></p>
       </div>
       <div class="card"><h2>System</h2>
-        <div class="row"><div><div class="big" id="cpu">…</div><div class="small">CPU</div></div>
-          <div><div class="big" id="tmp">…</div><div class="small">Temperature</div></div>
-          <div><div class="big" id="fan">…</div><div class="small">Fan</div></div></div>
+        <div class="row"><div><div class="big med" id="cpu">…</div><div class="small">CPU</div></div>
+          <div><div class="big med" id="tmp">…</div><div class="small">Temperature</div></div>
+          <div><div class="big med" id="fan">…</div><div class="small">Fan</div></div></div>
         <div class="row small" style="margin-top:12px"><span>Memory</span><span id="memt" title=""></span></div>
         <div class="bar"><i id="memb"></i></div>
         <dl class="kv small" style="margin-top:10px"><dt>Load</dt><dd id="load"></dd><dt>Uptime</dt><dd id="up"></dd><dt>Swap used</dt><dd id="swap"></dd><dt>Time</dt><dd id="now"></dd></dl>
         <div class="small" id="hist" style="margin-top:10px"></div>
       </div>
-      <div class="card"><h2>Network</h2>
+      <div class="card net"><h2>Network</h2>
         <dl class="kv"><dt>Address</dt><dd id="ip"></dd><dt>Received</dt><dd id="rx">…</dd><dt>Sent</dt><dd id="tx">…</dd></dl>
         <div class="chips" id="svc" style="margin-top:12px"></div>
       </div>
@@ -945,10 +959,10 @@ function render(s){
     const info = `${d.gb} ${t('GB')} · ${d.temp!=null ? d.temp+' °C' : '–'}${d.faulty ? ' · '+t('failed') : ''}`;
     front.push(`<div class="bay"><span><span class="led ${led}" aria-hidden="true"></span><b>${t('Bay {0}', i)}</b> · ${esc(d.dev)}</span><span class="m" title="${esc(d.model)}">${esc(d.model)}</span><span>${info}</span>${sm}</div>`);
     rows.push(`<div class="dk"><span><b>${t('Bay {0}', i)}</b> · ${esc(d.dev)} · ${esc(d.model)}<br><span class="small">${info}${smt ? ' · <span style="color:var(--'+(sp.length?'bad':'ok')+')">'+esc(smt)+'</span>' : ''}</span></span>
-      <span><button class="b" data-smart="${esc(d.dev)}" data-bay="${i}">${t('SMART report')}</button>
+      <span><button class="b long" data-smart="${esc(d.dev)}" data-bay="${i}">${t('SMART report')}</button>
       ${!d.smart || d.smart.selftest==null ? '' : run ? `<button class="b" data-stest="abort" data-dev="${esc(d.dev)}" data-bay="${i}">${t('Stop the test')}</button>`
         : `<button class="b" data-stest="short" data-dev="${esc(d.dev)}" data-bay="${i}" data-min="${d.smart.short_min||2}">${t('Short test')}</button>
-      <button class="b" data-stest="long" data-dev="${esc(d.dev)}" data-bay="${i}" data-min="${d.smart.long_min||''}">${t('Long test')}</button>`}</span></div>`);
+      <button class="b long" data-stest="long" data-dev="${esc(d.dev)}" data-bay="${i}" data-min="${d.smart.long_min||''}">${t('Long test')}</button>`}</span></div>`);
   }
   setHtml($('#bays'), front.join(''));
   setHtml($('#dkl'), rows.join(''));
@@ -1174,7 +1188,7 @@ async function loadStk(d){
   if(!fr) (x.sections||[]).forEach((s,i)=>{ tc += `<div class="row"><span>${t('Section {0}', i)}</span><span>${kb(s.sectors/2)} · ${s.init===0 ? t('sync unfinished') : t('in sync')}</span></div>`; });
   $('#xrtc').innerHTML = tc;
   const b = [];
-  if(x.base && x.mirror && !busy) b.push(`<button class="b" data-x="verify">${t('Check the volume consistency')}</button>`, `<button class="b" data-x="quick">${t('Quick check')}</button>`);
+  if(x.base && x.mirror && !busy) b.push(`<button class="b long" data-x="verify">${t('Check the volume consistency')}</button>`, `<button class="b" data-x="quick">${t('Quick check')}</button>`);
   b.push(`<button class="b" data-x="log">${t('Storage log')}</button>`);
   setHtml($('#xrb'), b.join(''));
 }
