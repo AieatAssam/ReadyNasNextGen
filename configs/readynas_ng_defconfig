@@ -61,6 +61,9 @@ BR2_PACKAGE_E2FSPROGS=y
 # (selects lvm2, rsync, resize2fs)
 BR2_PACKAGE_XRAID_COMPAT=y
 BR2_PACKAGE_DROPBEAR=y
+# ethtool: re-enable the Ethernet offloads for a soak test (docs/DEVELOPMENT.md,
+# "Conservative defaults")
+BR2_PACKAGE_ETHTOOL=y
 # DIET web dashboard (package/diet, docs/DIET.md): lighttpd over HTTPS
 # with mbedTLS (gen_key/cert_write for the first-boot certificate)
 BR2_PACKAGE_DIET=y

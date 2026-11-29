@@ -1,0 +1,34 @@
+From: ReadyNAS NG <readynasng@build>
+Subject: [PATCH 33/33] platform: padre: receive checksum off by default
+
+The receive checksum by the engine (patch 0022) was in the features at
+probe time, so every good TCP/UDP frame reached the stack marked
+CHECKSUM_UNNECESSARY. Its correctness on this hardware is validated
+only for the frames checked so far, and a wrong engine result would
+hide corruption that TCP would otherwise catch.
+
+NETIF_F_RXCSUM stays in hw_features, and the receive path tests
+dev->features (rx_csum), so with the feature off the stack checks every
+checksum in software. Turn it on for a soak test with
+"ethtool -K eth0 rx on". Transmit checksum, scatter-gather and TSO have
+their own switches and are set off on the built-in command line (see
+docs/DEVELOPMENT.md, "Conservative defaults"); GRO is unchanged, it
+checks the checksum in software when the frame does not carry one.
+---
+ drivers/platform/padre/padre_gmac.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/platform/padre/padre_gmac.c b/drivers/platform/padre/padre_gmac.c
+index 63af06822a86319971470bde2ec3edcfbda82a90..fbfd3308266bac36a5528df1c3c213c6e159bc66 100644
+--- a/drivers/platform/padre/padre_gmac.c
++++ b/drivers/platform/padre/padre_gmac.c
+@@ -1822,7 +1822,8 @@
+ 	dev->watchdog_timeo = 5 * HZ;
+ 	dev->max_mtu = MAX_MTU;
+ 	dev->hw_features = NETIF_F_RXCSUM | NETIF_F_IP_CSUM | NETIF_F_SG | NETIF_F_TSO;
+-	dev->features = NETIF_F_RXCSUM | (eng_ok ? NETIF_F_IP_CSUM | NETIF_F_SG : 0) |
++	/* receive checksum stays in hw_features: ethtool -K eth0 rx on (off at boot, unproven) */
++	dev->features = (eng_ok ? NETIF_F_IP_CSUM | NETIF_F_SG : 0) |
+ 			(eng_ok && tso_on ? NETIF_F_TSO : 0);
+ 	netif_set_tso_max_size(dev, tso_max);
+ 	netif_napi_add(dev, &gnapi, gm_poll);

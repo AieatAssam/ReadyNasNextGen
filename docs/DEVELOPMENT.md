@@ -21,13 +21,13 @@ two SATA disks.
 | FPU emulation (the Padre has none): hardware floating-point programs, `printf("%f")`, awk | works (fmovs/fnegs/fabss fixed in `math-emu/math_32.c`: the Padre emulates everything, including these copies) |
 | Built-in initramfs, `/init`, busybox, fork/exec, page faults | works |
 | SATA disks (libata, DMA through the LP coprocessor, on by default) | works: raw read 14.9 MB/s in PIO, 35.5 MB/s in DMA (about 70 MB/s per disk with direct I/O); always `sda` (bay 1) and `sdb` (bay 2), the USB stick after them (`patches/linux/0027`) |
-| Both LP channels at once (`patches/linux/0025`, `padre_sata.lp_parallel`, on by default) | works: reading both disks ×1.75 (15.2 s → 8.7 s for 2 × 512 MB), X-RAID writes +10–16 %; reads compared with PIO, written files and both mirror legs compared byte for byte; see [Parallel LP channels](#parallel-lp-channels-patcheslinux0025) |
+| Both LP channels at once (`patches/linux/0025`, `padre_sata.lp_parallel`, off by default: [Conservative defaults](#conservative-defaults)) | works: reading both disks ×1.75 (15.2 s → 8.7 s for 2 × 512 MB), X-RAID writes +10–16 %; reads compared with PIO, written files and both mirror legs compared byte for byte; see [Parallel LP channels](#parallel-lp-channels-patcheslinux0025) |
 | Ethernet (`padre_gmac`) | works: daily use, see the NAPI and checksum rows below and [Network driver](#network-driver-padre_gmac) |
 | Fan and temperature (`padre_hwmon`, `padre-fan`) | works: temperature-controlled fan in daily use; the Duo has no LM75 (`padre_hwmon: LM75 not found` in `dmesg`), the temperature comes from the disks (`drivetemp`) |
 | LEDs and buttons (`padre_led`, `padre_hwmon`) | ported: `/proc/sys/dev/led/*`, `/proc/sys/dev/button/*` present and both button IRQs registered at boot; LED states and button presses not checked by hand yet |
-| Ethernet NAPI, GRO, receive checksum by the engine (`patches/linux/0022`) | works: 2 GB written over SMB with the engine checked against a software checksum, 0 disagreements; see [Network driver](#network-driver-padre_gmac) |
-| Ethernet transmit checksum by the engine, scatter-gather (`patches/linux/0023`) | works, on by default: loopback experiment as expected, TCP/SSH/SMB transfers byte for byte, no checksum error on the peer; see [Transmit checksum](#transmit-checksum-by-the-engine-patcheslinux0023) |
-| Ethernet TCP segmentation by the engine, TSO (`patches/linux/0029`) | works, **on by default** since 0.1.4 (`padre_gmac.tso=0` to turn it off): loopback experiment as expected, segments captured on the PC (checksums, IP ids, flags), raw TCP `sendfile()` and `write()`, SSH and NFS reads byte for byte; NAS CPU per MiB sent halved (TCP 34 → 45 MiB/s, NFS reads 24 → 30 MiB/s on a direct gigabit link); SMB reads not compared yet; see [TSO](#tcp-segmentation-by-the-engine-patcheslinux0029) |
+| Ethernet NAPI, GRO, receive checksum by the engine (`patches/linux/0022`; receive checksum off by default, `0033`) | works: 2 GB written over SMB with the engine checked against a software checksum, 0 disagreements; see [Network driver](#network-driver-padre_gmac) |
+| Ethernet transmit checksum by the engine, scatter-gather (`patches/linux/0023`) | works, off by default ([Conservative defaults](#conservative-defaults)): loopback experiment as expected, TCP/SSH/SMB transfers byte for byte, no checksum error on the peer; see [Transmit checksum](#transmit-checksum-by-the-engine-patcheslinux0023) |
+| Ethernet TCP segmentation by the engine, TSO (`patches/linux/0029`) | works, **off by default** ([Conservative defaults](#conservative-defaults); `padre_gmac.tso=1` turns it on): loopback experiment as expected, segments captured on the PC (checksums, IP ids, flags), raw TCP `sendfile()` and `write()`, SSH and NFS reads byte for byte; NAS CPU per MiB sent halved (TCP 34 → 45 MiB/s, NFS reads 24 → 30 MiB/s on a direct gigabit link); SMB reads not compared yet; see [TSO](#tcp-segmentation-by-the-engine-patcheslinux0029) |
 | Ethernet jumbo frames, MTU up to 8980 (`patches/linux/0030`) | implemented, not tested end to end (no jumbo host on the test network, PC on Wi-Fi); MTU 1500 unchanged, switching up and back works; see [Jumbo frames](#jumbo-frames-patcheslinux0030) |
 | Call traces of other tasks on SPARC 32 (`patches/linux/0031`) and hung-task detector | works: sysrq-w and "blocked for more than 120 seconds" now print the call trace (show_stack() got no stack pointer for another task and printed nothing) |
 | dm-raid RAID 5 without metadata (`patches/linux/0032`, Flex-RAID RAID 5 of RAIDiator) | works: without it, every write hung after the first md sync (resync, check): md_do_sync() sets MD_SB_CHANGE_PENDING and nothing clears it for a dm-raid set without metadata (non-persistent and external), so raid5d stops for good; seen on the NAS, fixed and checked there (writes after a 240 s resync) |
@@ -171,14 +171,15 @@ emulation, then the drivers, then the later work on top of them.
 | `0020-sparc-padre-16-kib-pages` | 16 KiB pages, like the stock 2.6.17 kernel |
 | `0021-sparc-padre-modules-can-multiply-and-divide` | modules can use `.mul`/`.div`... (exported as `_Mul`...) |
 | `0022-padre_gmac-napi-gro-and-receive-checksum` | Ethernet NAPI, GRO, receive checksum by the engine |
-| `0023-padre_gmac-transmit-checksum-by-the-engine` | Ethernet transmit checksum and scatter-gather by the engine, on by default (`tx_csum`, `sg`) |
+| `0023-padre_gmac-transmit-checksum-by-the-engine` | Ethernet transmit checksum and scatter-gather by the engine, off by default (`tx_csum`, `sg`) |
 | `0024-crypto-sparc32-fast-aes-cmac-for-sparc-v7` | `cmac-aes-sparc32`: the whole CMAC chain in one function, 4 KiB of tables (SMB 3 signing) |
-| `0025-padre_sata-x-raid-writes-on-parallel-lp-channels` | one LP list per SATA channel at once (`lp_parallel`, on by default, back to one at a time on any LP error) |
+| `0025-padre_sata-x-raid-writes-on-parallel-lp-channels` | one LP list per SATA channel at once (`lp_parallel`, off by default, back to one at a time on any LP error) |
 | `0026-ksmbd-zero-copy-reads-from-the-page-cache` | ksmbd sends SMB reads from the page cache (splice + `MSG_SPLICE_PAGES`, `zerocopy_read`) |
 | `0027-padre_sata-disks-named-before-the-usb-stick` | `padre_sata` at `fs_initcall`, usb-storage waits for the disk probes: disks `sda`/`sdb`, stick after them |
 | `0028-ksmbd-zero-copy-writes-into-the-page-cache` | ksmbd moves the data of an unsigned SMB2 WRITE from the socket into a pipe, then splices it into the file: one copy instead of two (`zerocopy_write`) |
-| `0029-padre_gmac-tcp-segmentation-by-the-engine` | Ethernet TSO by the engine for GSO frames of 1500-byte packets, on by default (`tso`), `tso_verify` loopback experiment |
+| `0029-padre_gmac-tcp-segmentation-by-the-engine` | Ethernet TSO by the engine for GSO frames of 1500-byte packets, off by default (`tso`), `tso_verify` loopback experiment |
 | `0030-padre_gmac-jumbo-frames-up-to-mtu-8980` | MTU up to 8980 (receive buffers and MAC_MFL follow the MTU) |
+| `0033-padre_gmac-receive-checksum-off-by-default` | Ethernet receive checksum not in the features at boot (`ethtool -K eth0 rx on`), see [Conservative defaults](#conservative-defaults) |
 
 0001 alone does not link (it needs the MMU code of 0002); from 0002 on, every step builds.
 Shelved, not applied: `board/readynas-duo-v1/patches-shelved/linux/padre_nand-read-only-nand-flash-for-backups.patch`
@@ -358,7 +359,7 @@ private.
 | `rootdev=/dev/sdXN`, `rootdir=/other` | `/init`: root partition without searching, directory other than `/rootfs-6.18` |
 | `padre_hwmon.setpoint=N`, `padre_sata.read_only=1` | fan setpoint at boot (0–255, default 80); refuse any write to the SATA disks |
 
-Default: `console=ttyS1,9600 quiet panic=10 padre_sata.dma=1 usb-storage.delay_use=0` (full log in
+Default: `console=ttyS1,9600 quiet panic=10 padre_sata.dma=1 padre_sata.lp_parallel=0 padre_gmac.tx_csum=0 padre_gmac.tso=0 usb-storage.delay_use=0` (full log in
 `dmesg`; `echo Y > /sys/module/printk/parameters/time` adds the timestamps).
 
 Console tests (`readynas-tests` package, in `/usr/bin`): `test-flush with` (I-cache after code
@@ -366,6 +367,65 @@ rewrite, 0 errors expected; `without` must show some), `test-fp-s`, `test-fp-d`,
 `test-fp-n` (FPU emulation in static, dynamic PIE, dynamic non-PIE), `test-align` (emulated
 unaligned accesses, `malloc` alignment), `test-ldso 200`
 (dynamic programs in a loop, 0 failures and 0 ld-uClibc segfaults expected).
+
+## Conservative defaults
+
+Three things are off at boot, because their correctness on this NAS is not proven by soak tests
+yet:
+
+- **Ethernet receive checksum** (`patches/linux/0033`): with it on, the engine's verdict is
+  trusted and a good frame reaches TCP without a checksum check. Hardware checksum can hide
+  corruption that the stack would otherwise catch.
+- **Ethernet transmit checksum, scatter-gather and TSO** (`padre_gmac`, patches 0023 and 0029):
+  the engine computes the checksums and segments the TCP frames; a wrong result is not caught on
+  the NAS. The 2.6.17 driver was validated on this hardware, the 6.18 port is validated only by
+  the tests in the sections below.
+- **SATA LP parallel channels** (`padre_sata.lp_parallel`, patch 0025): both channels of the List
+  Processor at once. It rests on an assumption about the LP firmware's behaviour, which is not
+  documented (see [Parallel LP channels](#parallel-lp-channels-patcheslinux0025)). Off: one list at a
+  time, as the stock 2.6.17 driver.
+
+Still on: NAPI and GRO (GRO is software; a frame with no checksum from the engine gets a software
+checksum before it is merged), SATA DMA (`padre_sata.dma=1`), and the `tx_guard` fallback, which only
+turns the transmit offload off. MTU stays 1500 (jumbo frames need `ip link`).
+
+| Setting | Boot default | Enable at run time (soak test) | Notes |
+|---|---|---|---|
+| Receive checksum | off (`NETIF_F_RXCSUM` not in the features; still in `hw_features`) | `ethtool -K eth0 rx on` | no module parameter; `rx off` again to go back |
+| Transmit checksum | off (`padre_gmac.tx_csum=0`) | `ethtool -K eth0 tx on`, or `echo 1 > /sys/module/padre_gmac/parameters/tx_csum` | `tx off` also drops scatter-gather and TSO |
+| Scatter-gather | off (follows `tx_csum`) | `ethtool -K eth0 sg on` (after `tx on`), or `echo 1 > /sys/module/padre_gmac/parameters/sg` | `padre_gmac.sg` on the command line is refused: no boot-time switch of its own |
+| TSO | off (`padre_gmac.tso=0`) | `ethtool -K eth0 tso on` (after `tx on` and `sg on`), or `echo 1 > /sys/module/padre_gmac/parameters/tso` | |
+| SATA LP parallel | off (`padre_sata.lp_parallel=0`) | `echo 1 > /sys/module/padre_sata/parameters/lp_parallel` | any LP timeout or DMA error sets it back to 0 by itself, with a warning in `dmesg` |
+
+Soak test, one feature at a time, same workload each time (SMB and NFS copies both ways, `cmp`
+of the files afterwards, `dmesg` and `ethtool -S eth0` after each run):
+
+```
+ethtool -K eth0 rx on
+ethtool -K eth0 tx on
+ethtool -K eth0 sg on
+ethtool -K eth0 tso on
+echo 1 > /sys/module/padre_sata/parameters/lp_parallel
+```
+
+To compare what the engine says with a software checksum while receive checksum is on, set
+`echo 1 > /sys/module/padre_gmac/parameters/csum_verify`; `ethtool -S eth0` then counts
+`rx_csum_wrong` and `rx_csum_missed` (the stack checks every frame in that mode).
+
+Permanent, once a feature has passed: remove its entry from `CONFIG_CMDLINE` in
+`board/readynas-duo-v1/linux-padre.config` (`padre_gmac.tx_csum=0 padre_gmac.tso=0`,
+`padre_sata.lp_parallel=0`) and rebuild. The receive checksum has no parameter: revert
+`patches/linux/0033` to make it the default. `ethtool` in a boot script would enable it only after
+the first packets, which is why the default is in the kernel. Changes to the command line need a
+rebuild; the runtime switches last until the next boot.
+
+**Expected cost.** Not measured for this combination. The nearest measurement in
+[Network driver](#network-driver-padre_gmac) is the "before" column: a kernel with no NAPI, no GRO
+and no offload (SMB write 6.2–7.5 MiB/s at 0.13–0.15 CPU s/MiB; read 4.8–7.1 MiB/s, limited by the
+PC's Wi-Fi). Writes are expected below the "NAPI + GRO + RX checksum" column (9.0 MiB/s) and reads
+need more CPU, since the NAS does the segmentation and the checksums in software. The
+measured gain of parallel LP channels (2 × 512 MB read: 15.2 s serial, 8.7 s parallel; X-RAID
+writes +10–16 %) is not there with the default.
 
 ## Kernel tuning
 
@@ -460,9 +520,9 @@ noted):
 | Receive buffers | frame written at buffer + 2 (IP header aligned), so the skb is handed over without copy | already so; NAPI buffers from `napi_alloc_skb` |
 | Cache | DMA not coherent: write-back + invalidate of each receive buffer, write-back of each sent frame (16-byte lines, about 1 µs per frame) | unchanged |
 | Interrupts | one line (41) for RX and TX, mask `M4 imask`; no coalescing register known | NAPI: the interrupt masks the engine and schedules the poll |
-| Receive checksum | GMT block (DJ 0x5040 = 4) + `GMAC_CTRL` bit 22: bits 17–22 of the descriptor say IPv4, L4 checked, IP or L4 error | used: `CHECKSUM_UNNECESSARY` for good unfragmented IPv4 TCP/UDP frames (`ethtool -K eth0 rx`) |
-| Transmit checksum, scatter-gather | "meta" descriptor switching the engine's checksum state, any number of fragment descriptors (buffers < 8 bytes aligned on 8) | `patches/linux/0023`, on by default: see [below](#transmit-checksum-by-the-engine-patcheslinux0023) |
-| TSO | meta command bit 7, segment size in GMT+4 (1500 on the NAS) | `patches/linux/0029`, on by default: see [below](#tcp-segmentation-by-the-engine-patcheslinux0029) |
+| Receive checksum | GMT block (DJ 0x5040 = 4) + `GMAC_CTRL` bit 22: bits 17–22 of the descriptor say IPv4, L4 checked, IP or L4 error | used: `CHECKSUM_UNNECESSARY` for good unfragmented IPv4 TCP/UDP frames; off at boot (`patches/linux/0033`), `ethtool -K eth0 rx on` |
+| Transmit checksum, scatter-gather | "meta" descriptor switching the engine's checksum state, any number of fragment descriptors (buffers < 8 bytes aligned on 8) | `patches/linux/0023`, off by default: see [below](#transmit-checksum-by-the-engine-patcheslinux0023) |
+| TSO | meta command bit 7, segment size in GMT+4 (1500 on the NAS) | `patches/linux/0029`, off by default: see [below](#tcp-segmentation-by-the-engine-patcheslinux0029) |
 | Jumbo frames | receive buffers of 8000 / 9024 bytes, MFL = MTU + 36 | `patches/linux/0030`, MTU up to 8980, not tested end to end: see [below](#jumbo-frames-patcheslinux0030) |
 
 **Receive checksum, validated before trusting it.** `padre_gmac.csum_verify=1` (or
@@ -505,9 +565,9 @@ Robustness: 2 GB write + 3 × 500 MB write and read + signed runs, no error in `
 
 ### Transmit checksum by the engine (`patches/linux/0023`)
 
-On by default since 0.1.3, with scatter-gather. Off: `padre_gmac.tx_csum=0` on the command
-line, `echo 0 > /sys/module/padre_gmac/parameters/tx_csum`, or `ethtool -K eth0 tx off`;
-scatter-gather alone: the `sg` parameter or `ethtool -K eth0 sg`.
+Off by default ([Conservative defaults](#conservative-defaults)), with scatter-gather. On:
+`padre_gmac.tx_csum=1` on the command line, `echo 1 > /sys/module/padre_gmac/parameters/tx_csum`,
+or `ethtool -K eth0 tx on`; scatter-gather alone: `ethtool -K eth0 sg on` (after `tx on`).
 
 **How the 2.6.17 driver does it**, read on the NAS with `tools/gmpeek` (stock system started
 once with `touch /.relay_skip_once; reboot`; the tool only uses the register read call of the
@@ -563,8 +623,9 @@ transfers.
 
 ### TCP segmentation by the engine (`patches/linux/0029`)
 
-On by default since 0.1.4 (checks at the end of this section). Off: `padre_gmac.tso=0` on the command
-line, `echo 0 > /sys/module/padre_gmac/parameters/tso`, or `ethtool -K eth0 tso off`. It needs
+Off by default ([Conservative defaults](#conservative-defaults); checks at the end of this section).
+On: `padre_gmac.tso=1` on the command line, `echo 1 > /sys/module/padre_gmac/parameters/tso`, or
+`ethtool -K eth0 tso on`. It needs
 the transmit checksum and scatter-gather (the stack drops TSO without them), so the fallback
 of 0023 turns it off too.
 
@@ -829,7 +890,7 @@ lists without the "meta" flag (this driver never sets it), touches only that cha
 block, MC FIFO, DJ route and interrupt bit; only "meta" lists (the 2.6.17 X-RAID multi-disk
 commands) wait on the other disks.
 
-`padre_sata.lp_parallel` (default 1): one list per channel in flight; 0 = one at a time as
+`padre_sata.lp_parallel` (default 0, [Conservative defaults](#conservative-defaults); 1 = one list per channel in flight): 0 = one at a time as
 before. Any LP timeout or DMA error sets it back to 0 with a warning. `dma_overlap` counts the
 lists started while the other channel had one.
 
