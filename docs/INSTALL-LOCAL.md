@@ -205,13 +205,16 @@ There is no md array in read-only mode, so there is no `mismatch_cnt`. The equiv
 `nas-raid verify`, which reads both disks in full and compares them (about 35 MB/s for both
 disks together per docs/XRAID.md: allow 8 hours or more for 1 TB).
 
-Use the dry run. It only reads and prints the result:
+Run the comparer directly. It only reads; results go to stdout, progress to stderr
+(`nas-raid --dry-run verify` only prints this command, it does not run it):
 
 ```bash
-nas-raid --dry-run verify
+setsid nohup sh -c 'xraid-info verify /dev/sda /dev/sdb > /tmp/verify.res 2> /tmp/verify.progress; echo rc=$? > /tmp/verify.rc' >/dev/null 2>&1 &
 ```
 
-Without `--dry-run`, a successful verify also writes: it marks the X-RAID superblocks clean on
+Exit code in `/tmp/verify.rc`: 0 identical, 1 differences, other values errors.
+
+`nas-raid verify` runs the same comparison, but on success it also writes: it marks the X-RAID superblocks clean on
 both disks and removes the Linux "dirty" mark (`mark_consistent()` in
 `package/xraid-compat/src/nas-raid`). That is the step that later allows a read-write mount,
 so leave it until section e. "Check the volume consistency" in the web interface is the
